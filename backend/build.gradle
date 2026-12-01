@@ -38,6 +38,9 @@ dependencies {
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
 
+    // Swagger / OpenAPI 3 UI (Tương thích Spring Boot 4.x)
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+
     runtimeOnly 'com.mysql:mysql-connector-j'
     runtimeOnly 'org.mariadb.jdbc:mariadb-java-client'
 

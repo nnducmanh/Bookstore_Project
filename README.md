@@ -124,6 +124,8 @@ chmod +x gradlew
 ```
 
 Khi thấy dòng log `Started WebBanSachApplication in ... seconds` nghĩa là Backend đã sẵn sàng tại `http://localhost:8080`.
+- **Tài liệu API (Swagger UI):** `http://localhost:8080/swagger-ui.html`
+- **OpenAPI JSON:** `http://localhost:8080/v3/api-docs`
 
 ---
 
