@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import adminService from '../../services/adminService';
 import CreateGoodsReceiptModal from '../inventory/CreateGoodsReceiptModal';
@@ -10,405 +10,280 @@ import {
   AlertTriangle,
   ArrowUpRight,
   ArrowDownRight,
-  Calendar,
   Clock,
   CheckCircle2,
-  XCircle,
   Eye,
-  Plus,
   RefreshCw,
-  Truck,
-  CreditCard,
   ChevronRight,
-  FileText,
   Package,
-  Layers,
   X,
   Check
 } from 'lucide-react';
 
-// ====================================================================
-// 1. MOCK DATA CHUẨN ĐỒNG BỘ CSDL MYSQL (orders, order_items, books, users)
-// ====================================================================
+const CATEGORY_COLORS = ['#0284c7', '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#64748b'];
 
-export const KPI_DATA = {
-  revenueToday: 8450000,
-  revenueTodayGrowth: 15.4, // +15.4% so với hôm qua
-  revenueMonth: 128650000,
-  revenueMonthGrowth: 18.2, // +18.2% so với tháng trước
-  newOrdersPending: 18,
-  totalOrdersMonth: 1420,
-  ordersGrowth: 12.3,
-  booksSoldMonth: 3850,
-  booksSoldGrowth: 24.5,
-  newCustomersMonth: 325,
-  customersGrowth: 9.8,
+const INITIAL_KPI_STATS = {
+  revenueToday: 0,
+  revenueTodayGrowth: 0,
+  revenueMonth: 0,
+  revenueMonthGrowth: 0,
+  newOrdersPending: 0,
+  totalOrdersMonth: 0,
+  ordersGrowth: 0,
+  totalBooksSold: 0,
+  currentMonthBooksSold: 0,
+  booksSoldGrowth: 0,
+  newCustomersMonth: 0,
+  totalCustomers: 0,
+  customersGrowth: 0,
 };
 
-// Dữ liệu 7 ngày gần nhất (Doanh thu & Số đơn)
-export const REVENUE_LAST_7_DAYS = [
-  { label: 'Thứ 2 (22/10)', date: '22/10', revenue: 11200000, orders: 125 },
-  { label: 'Thứ 3 (23/10)', date: '23/10', revenue: 13500000, orders: 148 },
-  { label: 'Thứ 4 (24/10)', date: '24/10', revenue: 10800000, orders: 118 },
-  { label: 'Thứ 5 (25/10)', date: '25/10', revenue: 14200000, orders: 160 },
-  { label: 'Thứ 6 (26/10)', date: '26/10', revenue: 18500000, orders: 205 },
-  { label: 'Thứ 7 (27/10)', date: '27/10', revenue: 22400000, orders: 242 },
-  { label: 'Chủ Nhật (28/10)', date: 'Hôm nay', revenue: 16800000, orders: 185 },
-];
+function formatDailyChartItem(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') {
+    return { label: '', date: '' };
+  }
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return { label: dateStr, date: dateStr };
+  }
+  const [year, month, day] = parts;
+  const dateObj = new Date(year, month - 1, day);
+  const now = new Date();
+  const isToday =
+    dateObj.getFullYear() === now.getFullYear() &&
+    dateObj.getMonth() === now.getMonth() &&
+    dateObj.getDate() === now.getDate();
 
-// Dữ liệu 12 tháng trong năm 2026
-export const REVENUE_12_MONTHS = [
-  { label: 'T1/2026', date: 'T1', revenue: 78000000, orders: 860 },
-  { label: 'T2/2026', date: 'T2', revenue: 65000000, orders: 720 },
-  { label: 'T3/2026', date: 'T3', revenue: 89000000, orders: 990 },
-  { label: 'T4/2026', date: 'T4', revenue: 95000000, orders: 1050 },
-  { label: 'T5/2026', date: 'T5', revenue: 104000000, orders: 1150 },
-  { label: 'T6/2026', date: 'T6', revenue: 112000000, orders: 1240 },
-  { label: 'T7/2026', date: 'T7', revenue: 118000000, orders: 1310 },
-  { label: 'T8/2026', date: 'T8', revenue: 108000000, orders: 1200 },
-  { label: 'T9/2026', date: 'T9', revenue: 122000000, orders: 1350 },
-  { label: 'T10/2026', date: 'T10', revenue: 128650000, orders: 1420 },
-  { label: 'T11/2026 (Dự báo)', date: 'T11', revenue: 135000000, orders: 1500 },
-  { label: 'T12/2026 (Dự báo)', date: 'T12', revenue: 150000000, orders: 1680 },
-];
+  const dd = String(day).padStart(2, '0');
+  const mm = String(month).padStart(2, '0');
+  const dayNames = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  const dayLabel = dayNames[dateObj.getDay()];
 
-// Tỷ trọng doanh thu theo thể loại (categories)
-export const CATEGORY_SHARE_DATA = [
-  { name: 'Sách Kinh Tế & Quản Trị', slug: 'sach-kinh-te', percent: 35, revenue: 45027500, color: '#0284c7', bg: 'bg-sky-600' },
-  { name: 'Sách Văn Học - Tiểu Thuyết', slug: 'sach-van-hoc', percent: 28, revenue: 36022000, color: '#6366f1', bg: 'bg-indigo-500' },
-  { name: 'Kỹ Năng Sống & Tâm Lý', slug: 'sach-ky-nang-song-dep', percent: 20, revenue: 25730000, color: '#10b981', bg: 'bg-emerald-500' },
-  { name: 'Sách Thiếu Nhi & Truyện Tranh', slug: 'sach-thieu-nhi', percent: 12, revenue: 15438000, color: '#f59e0b', bg: 'bg-amber-500' },
-  { name: 'Ngoại Ngữ & Tin Học', slug: 'sach-ngoai-ngu', percent: 5, revenue: 6432500, color: '#ec4899', bg: 'bg-pink-500' },
-];
+  return {
+    label: `${dayLabel} (${dd}/${mm})`,
+    date: isToday ? 'Hôm nay' : `${dd}/${mm}`,
+  };
+}
 
-// 5 Đơn hàng mới nhất cần xác nhận (kèm order_items chi tiết)
-export const RECENT_ORDERS_TO_CONFIRM = [
-  {
-    id: 1,
-    orderCode: 'ORD-20261028-001',
-    customerName: 'Nguyễn Văn An',
-    customerPhone: '0912345678',
-    customerEmail: 'an.nguyen@gmail.com',
-    shippingAddress: '123 Đường Sách, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh',
-    paymentMethod: 'vnpay',
-    paymentStatus: 'paid', // 'paid' | 'unpaid'
-    orderStatus: 'pending', // 'pending' -> cần duyệt
-    totalAmount: 345000,
-    shippingFee: 25000,
-    discountAmount: 20000,
-    couponCode: 'BOOKSTORE20',
-    createdAt: '28/10/2026 08:30:15',
-    items: [
-      {
-        bookId: 1,
-        title: 'Đắc Nhân Tâm (Khổ Lớn Tái Bản)',
-        sku: 'BOK-DNT-01',
-        price: 68000,
-        quantity: 2,
-        total: 136000,
-        thumbnail: 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=150&q=80',
-      },
-      {
-        bookId: 3,
-        title: 'Tâm Lý Học Về Tiền',
-        sku: 'BOK-TLH-03',
-        price: 135000,
-        quantity: 1,
-        total: 135000,
-        thumbnail: 'https://images.unsplash.com/photo-1553729459-efe14ef6055d?auto=format&fit=crop&w=150&q=80',
-      },
-      {
-        bookId: 4,
-        title: 'Thám Tử Lừng Danh Conan - Tập 102',
-        sku: 'BOK-CNN-102',
-        price: 22000,
-        quantity: 3,
-        total: 66000,
-        thumbnail: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=150&q=80',
-      },
-    ],
-  },
-  {
-    id: 2,
-    orderCode: 'ORD-20261028-002',
-    customerName: 'Trần Thị Mai',
-    customerPhone: '0987654321',
-    customerEmail: 'mai.tran@yahoo.com',
-    shippingAddress: '45 Lê Duẩn, Phường Hải Châu 1, Quận Hải Châu, Đà Nẵng',
-    paymentMethod: 'cod',
-    paymentStatus: 'unpaid',
-    orderStatus: 'pending',
-    totalAmount: 92000,
-    shippingFee: 0,
-    discountAmount: 0,
-    couponCode: null,
-    createdAt: '28/10/2026 08:15:00',
-    items: [
-      {
-        bookId: 2,
-        title: 'Mắt Biếc (Bìa Mềm Mới Nhất)',
-        sku: 'BOK-MB-02',
-        price: 92000,
-        quantity: 1,
-        total: 92000,
-        thumbnail: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=150&q=80',
-      },
-    ],
-  },
-  {
-    id: 3,
-    orderCode: 'ORD-20261028-003',
-    customerName: 'Lê Hoàng Long',
-    customerPhone: '0903112233',
-    customerEmail: 'long.le@outlook.com',
-    shippingAddress: '78 Phố Huế, Phường Hàng Bài, Quận Hoàn Kiếm, Hà Nội',
-    paymentMethod: 'momo',
-    paymentStatus: 'paid',
-    orderStatus: 'pending',
-    totalAmount: 480000,
-    shippingFee: 25000,
-    discountAmount: 50000,
-    couponCode: 'SALE10',
-    createdAt: '28/10/2026 07:45:20',
-    items: [
-      {
-        bookId: 1,
-        title: 'Đắc Nhân Tâm (Khổ Lớn Tái Bản)',
-        sku: 'BOK-DNT-01',
-        price: 68000,
-        quantity: 4,
-        total: 272000,
-        thumbnail: 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=150&q=80',
-      },
-      {
-        bookId: 3,
-        title: 'Tâm Lý Học Về Tiền',
-        sku: 'BOK-TLH-03',
-        price: 135000,
-        quantity: 1,
-        total: 135000,
-        thumbnail: 'https://images.unsplash.com/photo-1553729459-efe14ef6055d?auto=format&fit=crop&w=150&q=80',
-      },
-    ],
-  },
-  {
-    id: 4,
-    orderCode: 'ORD-20261027-095',
-    customerName: 'Phạm Minh Tuấn',
-    customerPhone: '0934556677',
-    customerEmail: 'tuan.pm@gmail.com',
-    shippingAddress: '12 Nguyễn Trãi, Phường 2, TP. Cần Thơ',
-    paymentMethod: 'manual_bank',
-    paymentStatus: 'paid',
-    orderStatus: 'pending',
-    totalAmount: 215000,
-    shippingFee: 25000,
-    discountAmount: 0,
-    couponCode: null,
-    createdAt: '27/10/2026 23:10:00',
-    items: [
-      {
-        bookId: 2,
-        title: 'Mắt Biếc (Bìa Mềm Mới Nhất)',
-        sku: 'BOK-MB-02',
-        price: 92000,
-        quantity: 2,
-        total: 184000,
-        thumbnail: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=150&q=80',
-      },
-    ],
-  },
-  {
-    id: 5,
-    orderCode: 'ORD-20261027-091',
-    customerName: 'Vũ Bích Ngọc',
-    customerPhone: '0978998877',
-    customerEmail: 'ngoc.vu@hotmail.com',
-    shippingAddress: '34 Trần Phú, Phường 3, TP. Đà Lạt, Lâm Đồng',
-    paymentMethod: 'cod',
-    paymentStatus: 'unpaid',
-    orderStatus: 'pending',
-    totalAmount: 115000,
-    shippingFee: 25000,
-    discountAmount: 0,
-    couponCode: null,
-    createdAt: '27/10/2026 21:55:00',
-    items: [
-      {
-        bookId: 5,
-        title: 'Bản Đồ Tư Duy Dành Cho Doanh Nhân',
-        sku: 'BOK-BDTD-05',
-        price: 115000,
-        quantity: 1,
-        total: 115000,
-        thumbnail: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=150&q=80',
-      },
-    ],
-  },
-];
+function formatDateTime(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('vi-VN');
+}
 
-// Sách sắp hết hàng (stock_quantity <= 5)
-export const LOW_STOCK_ALERT_BOOKS = [
-  {
-    id: 5,
-    title: 'Bản Đồ Tư Duy Dành Cho Doanh Nhân',
-    sku: 'BOK-BDTD-05',
-    isbn: '9786047721345',
-    categoryName: 'Sách Kinh Tế',
-    publisherName: 'NXB Tổng Hợp',
-    stockQuantity: 0, // Hết hàng
-    reorderLevel: 15,
-    salePrice: 115000,
-    thumbnail: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=150&q=80',
-  },
-  {
-    id: 2,
-    title: 'Mắt Biếc (Bìa Mềm Mới Nhất)',
-    sku: 'BOK-MB-02',
-    isbn: '9786041074125',
-    categoryName: 'Sách Văn Học',
-    publisherName: 'NXB Trẻ',
-    stockQuantity: 2,
-    reorderLevel: 20,
-    salePrice: 92000,
-    thumbnail: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=150&q=80',
-  },
-  {
-    id: 1,
-    title: 'Đắc Nhân Tâm (Khổ Lớn Tái Bản)',
-    sku: 'BOK-DNT-01',
-    isbn: '9786045842881',
-    categoryName: 'Sách Kỹ Năng - Sống Đẹp',
-    publisherName: 'First News - Trí Việt',
-    stockQuantity: 4,
-    reorderLevel: 30,
-    salePrice: 68000,
-    thumbnail: 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=150&q=80',
-  },
-  {
-    id: 3,
-    title: 'Tâm Lý Học Về Tiền',
-    sku: 'BOK-TLH-03',
-    isbn: '9786045698124',
-    categoryName: 'Sách Kinh Tế',
-    publisherName: '1980 Books',
-    stockQuantity: 5,
-    reorderLevel: 25,
-    salePrice: 135000,
-    thumbnail: 'https://images.unsplash.com/photo-1553729459-efe14ef6055d?auto=format&fit=crop&w=150&q=80',
-  },
-];
-
-// ====================================================================
-// 2. MAIN COMPONENT: DashboardOverview
-// ====================================================================
+function GrowthBadge({ rate, className = '' }) {
+  const num = Number(rate ?? 0);
+  if (num > 0) {
+    return (
+      <span className={`inline-flex items-center font-bold text-emerald-600 ${className}`}>
+        <ArrowUpRight className="w-3.5 h-3.5" />
+        +{num}%
+      </span>
+    );
+  }
+  if (num < 0) {
+    return (
+      <span className={`inline-flex items-center font-bold text-rose-600 ${className}`}>
+        <ArrowDownRight className="w-3.5 h-3.5" />
+        {num}%
+      </span>
+    );
+  }
+  return <span className={`inline-flex items-center font-bold text-slate-400 ${className}`}>0%</span>;
+}
 
 export default function DashboardOverview() {
-  // Tab hiển thị doanh thu: '7days' | '12months'
-  const [chartView, setChartView] = useState('7days');
-  // Chế độ xem KPI: 'month' | 'today'
-  const [kpiPeriod, setKpiPeriod] = useState('month');
+  const [chartView, setChartView] = useState('7days'); // '7days' | '12months'
+  const [kpiPeriod, setKpiPeriod] = useState('month'); // 'month' | 'today'
 
-  // Danh sách đơn hàng cần xử lý
-  const [ordersToConfirm, setOrdersToConfirm] = useState(RECENT_ORDERS_TO_CONFIRM);
-  // Sách sắp hết hàng
-  const [lowStockBooks, setLowStockBooks] = useState(LOW_STOCK_ALERT_BOOKS);
+  const [isLoading, setIsLoading] = useState(true);
+  const [statsError, setStatsError] = useState(null);
 
-  // Thống kê động từ Backend API (kèm fallback KPI_DATA)
-  const [kpiStats, setKpiStats] = useState(KPI_DATA);
-  const kpiData = kpiStats;
-  const [chartData7Days, setChartData7Days] = useState(REVENUE_LAST_7_DAYS);
+  const [kpiStats, setKpiStats] = useState(INITIAL_KPI_STATS);
+  const [chartData7Days, setChartData7Days] = useState([]);
+  const [chartData12Months, setChartData12Months] = useState([]);
+  const [categoryShares, setCategoryShares] = useState([]);
+  const [ordersToConfirm, setOrdersToConfirm] = useState([]);
+  const [lowStockBooks, setLowStockBooks] = useState([]);
 
-  const fetchDashboardData = () => {
-    adminService.getDashboardStats().then((data) => {
-      if (data) {
-        const currentMonthRevenue = Number(data.current_month_revenue ?? data.currentMonthRevenue ?? 0);
-        const previousMonthRevenue = Number(data.previous_month_revenue ?? data.previousMonthRevenue ?? 0);
-        const revenueGrowthRate = Number(data.revenue_growth_rate ?? data.revenueGrowthRate ?? 0);
-        const pendingOrdersCount = Number(data.pending_order_count ?? data.pendingOrderCount ?? data.newPendingOrdersCount ?? 0);
-        const totalOrdersMonth = Number(data.total_orders ?? data.totalOrders ?? 0);
-        const booksSoldMonth = Number(data.total_books ?? data.totalBooks ?? 0);
-        const newCustomersMonth = Number(data.total_users ?? data.totalUsers ?? 0);
+  const applyDashboardResponse = useCallback((statsRes, ordersRes) => {
+    if (statsRes) {
+      setStatsError(null);
+      const currentMonthRevenue = Number(statsRes.current_month_revenue ?? statsRes.currentMonthRevenue ?? 0);
+      const revenueMonthGrowth = Number(statsRes.revenue_growth_rate ?? statsRes.revenueGrowthRate ?? 0);
+      const revenueToday = Number(statsRes.today_revenue ?? statsRes.todayRevenue ?? 0);
+      const revenueTodayGrowth = Number(statsRes.today_revenue_growth_rate ?? statsRes.todayRevenueGrowthRate ?? 0);
+      const newOrdersPending = Number(statsRes.pending_order_count ?? statsRes.pendingOrderCount ?? 0);
+      const totalOrdersMonth = Number(statsRes.current_month_orders ?? statsRes.currentMonthOrders ?? 0);
+      const ordersGrowth = Number(statsRes.orders_growth_rate ?? statsRes.ordersGrowthRate ?? 0);
+      const totalBooksSold = Number(statsRes.total_books_sold ?? statsRes.totalBooksSold ?? 0);
+      const currentMonthBooksSold = Number(statsRes.current_month_books_sold ?? statsRes.currentMonthBooksSold ?? 0);
+      const booksSoldGrowth = Number(statsRes.books_sold_growth_rate ?? statsRes.booksSoldGrowthRate ?? 0);
+      const newCustomersMonth = Number(statsRes.new_customers_current_month ?? statsRes.newCustomersCurrentMonth ?? 0);
+      const totalCustomers = Number(statsRes.total_customers ?? statsRes.totalCustomers ?? 0);
+      const customersGrowth = Number(statsRes.customers_growth_rate ?? statsRes.customersGrowthRate ?? 0);
 
-        setKpiStats((prev) => ({
-          ...prev,
-          currentMonthRevenue,
-          previousMonthRevenue,
-          revenueGrowthRate,
-          pendingOrdersCount,
-          revenueMonth: currentMonthRevenue,
-          revenueMonthGrowth: revenueGrowthRate,
-          newOrdersPending: pendingOrdersCount,
-          totalOrdersMonth,
-          booksSoldMonth,
-          newCustomersMonth,
-        }));
+      setKpiStats({
+        revenueToday,
+        revenueTodayGrowth,
+        revenueMonth: currentMonthRevenue,
+        revenueMonthGrowth,
+        newOrdersPending,
+        totalOrdersMonth,
+        ordersGrowth,
+        totalBooksSold,
+        currentMonthBooksSold,
+        booksSoldGrowth,
+        newCustomersMonth,
+        totalCustomers,
+        customersGrowth,
+      });
 
-        const rev7Days = data.daily_revenue_last_7_days || data.dailyRevenueLast7Days || data.sevenDaysRevenue;
-        if (rev7Days && rev7Days.length > 0) {
-          setChartData7Days(rev7Days.map((item) => ({
-            label: item.dayOfWeek || item.label || item.date,
-            date: item.date,
-            revenue: Number(item.revenue ?? item.totalRevenue ?? 0),
-            orders: Number(item.order_count ?? item.orderCount ?? item.ordersCount ?? item.orders ?? 0),
-          })));
-        }
+      const rev7Days = statsRes.daily_revenue_last_7_days || statsRes.dailyRevenueLast7Days || [];
+      setChartData7Days(
+        Array.isArray(rev7Days)
+          ? rev7Days.map((item) => {
+              const formatted = formatDailyChartItem(item.date);
+              return {
+                label: item.dayOfWeek || item.label || formatted.label || item.date,
+                date: formatted.date || item.date,
+                revenue: Number(item.revenue ?? item.totalRevenue ?? 0),
+                orders: Number(item.order_count ?? item.orderCount ?? item.orders ?? 0),
+              };
+            })
+          : []
+      );
 
-        const rawLowStock = data.low_stock_books || data.lowStockBooks;
-        if (rawLowStock && rawLowStock.length > 0) {
-          setLowStockBooks(rawLowStock.map((b) => ({
-            id: b.id,
-            title: b.title,
-            slug: b.slug,
-            sku: b.sku || ('SKU-' + b.id),
-            thumbnail: b.thumbnail_url || b.thumbnailUrl || b.thumbnail || 'https://placehold.co/80x110/eff6ff/2563eb?text=Book',
-            stockQuantity: Number(b.stock_quantity ?? b.stockQuantity ?? 0),
-            salePrice: Number(b.sale_price ?? b.salePrice ?? 0),
-            categoryName: b.category_name || b.categoryName || 'Sách',
-          })));
-        }
-      }
-    }).catch((err) => {
-      console.warn('Lỗi khi tải thống kê Dashboard từ Backend:', err);
-    });
+      const rev12Months = statsRes.monthly_revenue_current_year || statsRes.monthlyRevenueCurrentYear || [];
+      setChartData12Months(
+        Array.isArray(rev12Months)
+          ? rev12Months.map((item) => ({
+              label: item.label || `T${item.month}`,
+              date: item.short_label || item.shortLabel || `T${item.month}`,
+              revenue: Number(item.revenue ?? 0),
+              orders: Number(item.order_count ?? item.orderCount ?? 0),
+            }))
+          : []
+      );
 
-    adminService.getOrders({ orderStatus: 'pending', size: 6 }).then((res) => {
-      const orders = res?.content || res?.data?.content || (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []);
-      if (orders) {
-        setOrdersToConfirm(orders.slice(0, 6).map((o) => ({
-          id: o.id,
-          orderCode: o.order_code || o.orderCode || `ORD-${o.id}`,
-          customerName: o.recipient_name || o.recipientName || o.customerName || 'Khách Hàng',
-          customerPhone: o.recipient_phone || o.recipientPhone || o.customerPhone || '0900000000',
-          customerEmail: o.customerEmail || o.email || 'khach@bookstore.vn',
-          shippingAddress: o.shipping_address || o.shippingAddress || 'Địa chỉ giao hàng',
-          paymentMethod: (o.payment_method || o.paymentMethod || 'cod').toLowerCase(),
-          paymentStatus: (o.payment_status || o.paymentStatus || 'unpaid').toLowerCase(),
-          orderStatus: (o.order_status || o.orderStatus || 'pending').toLowerCase(),
-          totalAmount: Number(o.total_amount ?? o.totalAmount ?? 0),
-          shippingFee: Number(o.shipping_fee ?? o.shippingFee ?? 0),
-          discountAmount: Number(o.discount_amount ?? o.discountAmount ?? 0),
-          totalItems: Number(o.total_items ?? o.totalItems ?? 1),
-          couponCode: o.coupon_code || o.couponCode || null,
-          createdAt: o.created_at || o.createdAt || new Date().toISOString(),
-          items: o.items || o.orderItems || [],
-        })));
-      }
-    }).catch((err) => {
-      console.warn('Lỗi khi tải danh sách đơn hàng chờ duyệt:', err);
-    });
+      const rawCategories = statsRes.category_revenue_shares || statsRes.categoryRevenueShares || [];
+      setCategoryShares(
+        Array.isArray(rawCategories)
+          ? rawCategories.map((cat, idx) => ({
+              id: cat.id,
+              name: cat.name || 'Khác',
+              slug: cat.slug || `cat-${idx}`,
+              revenue: Number(cat.revenue ?? 0),
+              percent: Number(cat.percent ?? 0),
+              color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+            }))
+          : []
+      );
+
+      const rawLowStock = statsRes.low_stock_books || statsRes.lowStockBooks || [];
+      setLowStockBooks(
+        Array.isArray(rawLowStock)
+          ? rawLowStock.map((b) => ({
+              id: b.id,
+              title: b.title,
+              slug: b.slug,
+              sku: b.sku || `SKU-${b.id}`,
+              thumbnail: b.thumbnail_url || b.thumbnailUrl || b.thumbnail || 'https://placehold.co/80x110/eff6ff/2563eb?text=Book',
+              stockQuantity: Number(b.stock_quantity ?? b.stockQuantity ?? 0),
+              salePrice: Number(b.sale_price ?? b.salePrice ?? 0),
+              categoryName: b.category_name || b.categoryName || 'Sách',
+            }))
+          : []
+      );
+    } else {
+      setStatsError('Không thể tải số liệu thống kê từ máy chủ. Vui lòng kiểm tra kết nối backend hoặc phiên đăng nhập.');
+    }
+
+    if (ordersRes) {
+      const orders =
+        ordersRes?.content ||
+        ordersRes?.data?.content ||
+        (Array.isArray(ordersRes?.data) ? ordersRes.data : Array.isArray(ordersRes) ? ordersRes : []);
+      setOrdersToConfirm(
+        Array.isArray(orders)
+          ? orders.slice(0, 6).map((o) => ({
+              id: o.id,
+              orderCode: o.order_code || o.orderCode || `ORD-${o.id}`,
+              customerName: o.recipient_name || o.recipientName || o.customerName || 'Khách Hàng',
+              customerPhone: o.recipient_phone || o.recipientPhone || o.customerPhone || '',
+              customerEmail: o.customerEmail || o.email || '',
+              shippingAddress: o.shipping_address || o.shippingAddress || 'Chưa cập nhật địa chỉ',
+              paymentMethod: (o.payment_method || o.paymentMethod || 'cod').toLowerCase(),
+              paymentStatus: (o.payment_status || o.paymentStatus || 'unpaid').toLowerCase(),
+              orderStatus: (o.order_status || o.orderStatus || 'pending').toLowerCase(),
+              totalAmount: Number(o.total_amount ?? o.totalAmount ?? 0),
+              shippingFee: Number(o.shipping_fee ?? o.shippingFee ?? 0),
+              discountAmount: Number(o.discount_amount ?? o.discountAmount ?? 0),
+              totalItems: Number(o.total_items ?? o.totalItems ?? 0),
+              couponCode: o.coupon_code || o.couponCode || null,
+              createdAt: o.created_at || o.createdAt || '',
+              items: o.items || o.orderItems || [],
+            }))
+          : []
+      );
+    } else {
+      setOrdersToConfirm([]);
+    }
+  }, []);
+
+  const fetchDashboardData = useCallback(async () => {
+    try {
+      const [statsRes, ordersRes] = await Promise.all([
+        adminService.getDashboardStats(),
+        adminService.getOrders({ orderStatus: 'pending', size: 6 }),
+      ]);
+      applyDashboardResponse(statsRes, ordersRes);
+    } catch (err) {
+      console.warn('Lỗi khi tải dữ liệu Dashboard:', err);
+      setStatsError('Không thể tải dữ liệu Dashboard. Vui lòng thử làm mới lại.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [applyDashboardResponse]);
+
+  const handleRefresh = () => {
+    setIsLoading(true);
+    setStatsError(null);
+    fetchDashboardData();
   };
 
   useEffect(() => {
-    fetchDashboardData();
-  }, []);
+    let cancelled = false;
+    Promise.all([
+      adminService.getDashboardStats(),
+      adminService.getOrders({ orderStatus: 'pending', size: 6 }),
+    ])
+      .then(([statsRes, ordersRes]) => {
+        if (!cancelled) {
+          applyDashboardResponse(statsRes, ordersRes);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('Lỗi khi tải dữ liệu Dashboard:', err);
+          setStatsError('Không thể tải dữ liệu Dashboard. Vui lòng thử làm mới lại.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
 
-  // Modal xem nhanh đơn hàng
+    return () => {
+      cancelled = true;
+    };
+  }, [applyDashboardResponse]);
+
   const [selectedOrderForModal, setSelectedOrderForModal] = useState(null);
-  // Hover tooltip cho biểu đồ tròn
   const [hoveredCategory, setHoveredCategory] = useState(null);
 
-  // Mở modal xem nhanh đơn hàng (kèm lấy chi tiết items từ DB)
   const handleOpenQuickViewOrder = async (ord) => {
     setSelectedOrderForModal(ord);
     try {
@@ -419,7 +294,7 @@ export default function DashboardOverview() {
           bookId: it.book_id || it.bookId,
           title: it.book_title || it.bookTitle || it.title || 'Sách',
           thumbnail: it.thumbnail_url || it.thumbnailUrl || it.thumbnail || 'https://placehold.co/80x110/eff6ff/2563eb?text=Book',
-          total: Number(it.total_price ?? it.totalPrice ?? it.total ?? (Number(it.price || 0) * Number(it.quantity || 1))),
+          total: Number(it.total_price ?? it.totalPrice ?? it.total ?? Number(it.price || 0) * Number(it.quantity || 1)),
           price: Number(it.price || 0),
           quantity: Number(it.quantity || 1),
           sku: it.sku || `SKU-${it.book_id || it.bookId || it.id || ''}`,
@@ -442,17 +317,17 @@ export default function DashboardOverview() {
     }
   };
 
-  // Chọn dữ liệu biểu đồ doanh thu theo tab
-  const activeChartData = chartView === '7days' ? chartData7Days : REVENUE_12_MONTHS;
+  const activeChartData = chartView === '7days' ? chartData7Days : chartData12Months;
   const maxRevenueVal = useMemo(() => {
-    return Math.max(...activeChartData.map((d) => d.revenue));
+    if (activeChartData.length === 0) return 0;
+    return Math.max(...activeChartData.map((d) => Number(d.revenue || 0)));
   }, [activeChartData]);
 
-  // Xử lý duyệt nhanh 1 đơn hàng
   const handleQuickConfirmOrder = async (orderOrCode) => {
-    const ord = typeof orderOrCode === 'object'
-      ? orderOrCode
-      : ordersToConfirm.find((o) => o.orderCode === orderOrCode);
+    const ord =
+      typeof orderOrCode === 'object'
+        ? orderOrCode
+        : ordersToConfirm.find((o) => o.orderCode === orderOrCode);
     const orderCode = ord?.orderCode || orderOrCode;
 
     try {
@@ -460,9 +335,7 @@ export default function DashboardOverview() {
         await adminService.updateOrderStatus(ord.id, 'confirmed', 'Xác nhận nhanh từ Dashboard');
       }
       setOrdersToConfirm((prev) =>
-        prev.map((o) =>
-          o.orderCode === orderCode ? { ...o, orderStatus: 'confirmed' } : o
-        )
+        prev.map((o) => (o.orderCode === orderCode ? { ...o, orderStatus: 'confirmed' } : o))
       );
       alert(`Đã xác nhận thành công đơn hàng: ${orderCode}! Hệ thống đang tạo vận đơn giao nhận.`);
       if (selectedOrderForModal?.orderCode === orderCode) {
@@ -474,23 +347,38 @@ export default function DashboardOverview() {
     }
   };
 
-  // Modal tạo phiếu nhập kho WMS
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [selectedBookForReceipt, setSelectedBookForReceipt] = useState(null);
 
-  // Xử lý nạp thêm kho sách (Mở Modal tạo Phiếu Nhập Kho chuẩn ERP)
-  const handleRestock = (bookOrSku, currentStock) => {
-    const book = typeof bookOrSku === 'object'
-      ? bookOrSku
-      : lowStockBooks.find((b) => b.sku === bookOrSku);
+  const handleRestock = (bookOrSku) => {
+    const book =
+      typeof bookOrSku === 'object'
+        ? bookOrSku
+        : lowStockBooks.find((b) => b.sku === bookOrSku);
     setSelectedBookForReceipt(book || null);
     setIsReceiptModalOpen(true);
   };
 
-  // Tính toán đường Path SVG cho biểu đồ Donut
   const radius = 64;
-  const circumference = 2 * Math.PI * radius; // ~402.12
-  let accumulatedOffset = 0;
+  const circumference = 2 * Math.PI * radius;
+  const donutSegments = useMemo(() => {
+    const totalCategoryPercent = categoryShares.reduce((sum, cat) => sum + cat.percent, 0) || 100;
+    return categoryShares.reduce(
+      (acc, cat) => {
+        const strokeLength = (cat.percent / totalCategoryPercent) * circumference;
+        const segment = {
+          ...cat,
+          strokeDasharray: `${strokeLength} ${circumference - strokeLength}`,
+          strokeDashoffset: -acc.offset,
+        };
+        return {
+          offset: acc.offset + strokeLength,
+          items: [...acc.items, segment],
+        };
+      },
+      { offset: 0, items: [] }
+    ).items;
+  }, [categoryShares, circumference]);
 
   return (
     <div className="space-y-6 sm:space-y-8 font-sans">
@@ -508,11 +396,10 @@ export default function DashboardOverview() {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Theo dõi doanh thu, đơn hàng và các chỉ số hoạt động kinh doanh
+            Theo dõi doanh thu, đơn hàng và các chỉ số hoạt động kinh doanh thực tế từ CSDL
           </p>
         </div>
 
-        {/* Nút lọc & Làm mới */}
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <div className="flex items-center rounded-xl bg-slate-100 p-1 text-xs font-bold">
             <button
@@ -541,14 +428,28 @@ export default function DashboardOverview() {
 
           <button
             type="button"
-            onClick={() => fetchDashboardData()}
-            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer shadow-2xs"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer shadow-2xs disabled:opacity-60"
             title="Làm mới dữ liệu"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
+
+      {statsError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{statsError}</span>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700 transition-colors cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* 1. HÀNG THẺ CHỈ SỐ KPI (STAT CARDS) */}
@@ -572,11 +473,10 @@ export default function DashboardOverview() {
                 : `${kpiStats.revenueMonth.toLocaleString('vi-VN')} đ`}
             </span>
           </div>
-          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-600 font-bold">
-            <span className="flex items-center">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              +{kpiPeriod === 'today' ? kpiStats.revenueTodayGrowth : kpiStats.revenueMonthGrowth}%
-            </span>
+          <div className="mt-2.5 flex items-center gap-1.5 text-xs">
+            <GrowthBadge
+              rate={kpiPeriod === 'today' ? kpiStats.revenueTodayGrowth : kpiStats.revenueMonthGrowth}
+            />
             <span className="text-slate-400 font-normal">
               so với {kpiPeriod === 'today' ? 'ngày hôm qua' : 'tháng trước'}
             </span>
@@ -602,11 +502,14 @@ export default function DashboardOverview() {
               Cần xác nhận
             </span>
           </div>
-          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-500">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
             <span className="font-bold text-slate-700">
               {kpiStats.totalOrdersMonth.toLocaleString('vi-VN')}
-            </span>{' '}
-            tổng đơn trong tháng (+{kpiStats.ordersGrowth}%)
+            </span>
+            <span>đơn trong tháng</span>
+            <span>(</span>
+            <GrowthBadge rate={kpiStats.ordersGrowth} />
+            <span>)</span>
           </div>
         </div>
 
@@ -623,16 +526,15 @@ export default function DashboardOverview() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-black text-slate-900">
-              {(kpiData.booksSoldMonth ?? 0).toLocaleString('vi-VN')}
+              {kpiStats.totalBooksSold.toLocaleString('vi-VN')}
             </span>
             <span className="text-xs font-semibold text-slate-400">cuốn sách</span>
           </div>
-          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-600 font-bold">
-            <span className="flex items-center">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              +{kpiData.booksSoldGrowth ?? KPI_DATA.booksSoldGrowth}%
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <GrowthBadge rate={kpiStats.booksSoldGrowth} />
+            <span className="text-slate-400 font-normal">
+              tháng này: {kpiStats.currentMonthBooksSold.toLocaleString('vi-VN')} cuốn
             </span>
-            <span className="text-slate-400 font-normal">tổng lượt xuất kho</span>
           </div>
         </div>
 
@@ -649,16 +551,15 @@ export default function DashboardOverview() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-black text-slate-900">
-              +{kpiData.newCustomersMonth ?? 0}
+              +{kpiStats.newCustomersMonth.toLocaleString('vi-VN')}
             </span>
-            <span className="text-xs font-semibold text-slate-400">thành viên</span>
+            <span className="text-xs font-semibold text-slate-400">trong tháng</span>
           </div>
-          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-600 font-bold">
-            <span className="flex items-center">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              +{kpiData.customersGrowth ?? KPI_DATA.customersGrowth}%
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <GrowthBadge rate={kpiStats.customersGrowth} />
+            <span className="text-slate-400 font-normal">
+              so với tháng trước (tổng {kpiStats.totalCustomers.toLocaleString('vi-VN')} KH)
             </span>
-            <span className="text-slate-400 font-normal">tỷ lệ tạo tài khoản mới</span>
           </div>
         </div>
       </div>
@@ -667,7 +568,7 @@ export default function DashboardOverview() {
       {/* 2. KHU VỰC BIỂU ĐỒ (DOANH THU & TỶ TRỌNG THỂ LOẠI) */}
       {/* ========================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* BIỂU ĐỒ CỘT/ĐƯỜNG (8/12): XU HƯỚNG DOANH THU */}
+        {/* BIỂU ĐỒ CỘT (8/12): XU HƯỚNG DOANH THU */}
         <div className="lg:col-span-8 p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
             <div>
@@ -675,11 +576,10 @@ export default function DashboardOverview() {
                 Xu Hướng Doanh Thu Bán Sách
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Doanh số thống kê từ các đơn hàng đã thanh toán thành công
+                Doanh thu thuần (không gồm phí ship, đã trừ voucher) từ các đơn đã thanh toán hoặc hoàn thành
               </p>
             </div>
 
-            {/* Chuyển đổi 7 ngày / 12 tháng */}
             <div className="flex items-center rounded-xl bg-slate-100 p-1 text-xs font-bold self-start sm:self-auto">
               <button
                 type="button"
@@ -702,35 +602,45 @@ export default function DashboardOverview() {
             </div>
           </div>
 
-          {/* SVG Bar Chart trực quan */}
-          <div className="h-64 flex items-end justify-between gap-2 sm:gap-4 pt-4 pb-2 px-1 border-b border-slate-100">
-            {activeChartData.map((item, idx) => {
-              const heightPercent = Math.max(15, Math.round((item.revenue / maxRevenueVal) * 100));
-              return (
-                <div key={idx} className="flex-1 flex flex-col items-center gap-2 group cursor-pointer relative">
-                  {/* Tooltip khi hover */}
-                  <div className="opacity-0 group-hover:opacity-100 transition-all pointer-events-none absolute -top-12 z-20 bg-slate-900 text-white text-[11px] font-bold py-1 px-2.5 rounded-lg shadow-xl whitespace-nowrap">
-                    <p className="text-sky-300">{item.label}</p>
-                    <p className="text-white">
-                      {(item.revenue).toLocaleString('vi-VN')} đ ({item.orders} đơn)
-                    </p>
-                  </div>
+          {activeChartData.length === 0 ? (
+            <div className="h-64 flex items-center justify-center text-xs text-slate-400 border-b border-slate-100">
+              {isLoading ? 'Đang tải biểu đồ doanh thu...' : 'Chưa có dữ liệu doanh thu trong khoảng thời gian này.'}
+            </div>
+          ) : (
+            <div className="h-64 flex items-end justify-between gap-2 sm:gap-4 pt-4 pb-2 px-1 border-b border-slate-100">
+              {activeChartData.map((item, idx) => {
+                const heightPercent =
+                  maxRevenueVal > 0 && item.revenue > 0
+                    ? Math.max(8, Math.round((item.revenue / maxRevenueVal) * 100))
+                    : 2;
+                return (
+                  <div key={idx} className="flex-1 flex flex-col items-center gap-2 group cursor-pointer relative min-w-0">
+                    <div className="opacity-0 group-hover:opacity-100 transition-all pointer-events-none absolute -top-12 z-20 bg-slate-900 text-white text-[11px] font-bold py-1 px-2.5 rounded-lg shadow-xl whitespace-nowrap">
+                      <p className="text-sky-300">{item.label}</p>
+                      <p className="text-white">
+                        {item.revenue.toLocaleString('vi-VN')} đ ({item.orders} đơn)
+                      </p>
+                    </div>
 
-                  {/* Cột Bar */}
-                  <div className="w-full bg-slate-100 rounded-t-xl overflow-hidden flex items-end h-44">
-                    <div
-                      style={{ height: `${heightPercent}%` }}
-                      className="w-full bg-gradient-to-t from-sky-600 via-sky-500 to-indigo-500 group-hover:from-sky-500 group-hover:to-indigo-400 transition-all rounded-t-xl shadow-xs"
-                    />
-                  </div>
+                    <div className="w-full bg-slate-100 rounded-t-xl overflow-hidden flex items-end h-44">
+                      <div
+                        style={{ height: `${heightPercent}%` }}
+                        className={`w-full transition-all rounded-t-xl ${
+                          item.revenue > 0
+                            ? 'bg-gradient-to-t from-sky-600 via-sky-500 to-indigo-500 group-hover:from-sky-500 group-hover:to-indigo-400 shadow-xs'
+                            : 'bg-slate-200'
+                        }`}
+                      />
+                    </div>
 
-                  <span className="text-[11px] font-bold text-slate-500 group-hover:text-sky-600 truncate max-w-full">
-                    {item.date}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+                    <span className="text-[11px] font-bold text-slate-500 group-hover:text-sky-600 truncate max-w-full">
+                      {item.date}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center justify-between text-xs text-slate-400 gap-2">
             <span className="flex items-center gap-1.5">
@@ -755,89 +665,87 @@ export default function DashboardOverview() {
                 Tỷ Trọng Doanh Thu Theo Thể Loại
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Cơ cấu phân bổ doanh thu theo danh mục sách
+                Cơ cấu phân bổ doanh số bán sách theo danh mục gốc
               </p>
             </div>
 
-            {/* Donut Chart SVG */}
-            <div className="relative flex items-center justify-center my-4">
-              <svg width="180" height="180" viewBox="0 0 160 160" className="transform -rotate-90">
-                {CATEGORY_SHARE_DATA.map((cat, i) => {
-                  const strokeLength = (cat.percent / 100) * circumference;
-                  const strokeDasharray = `${strokeLength} ${circumference - strokeLength}`;
-                  const strokeDashoffset = -accumulatedOffset;
-                  accumulatedOffset += strokeLength;
-
-                  return (
-                    <circle
-                      key={i}
-                      cx="80"
-                      cy="80"
-                      r={radius}
-                      fill="transparent"
-                      stroke={cat.color}
-                      strokeWidth="20"
-                      strokeDasharray={strokeDasharray}
-                      strokeDashoffset={strokeDashoffset}
-                      className="transition-all duration-300 hover:opacity-80 cursor-pointer"
-                      onMouseEnter={() => setHoveredCategory(cat)}
-                      onMouseLeave={() => setHoveredCategory(null)}
-                    />
-                  );
-                })}
-              </svg>
-
-              {/* Tâm của Donut Chart */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                {hoveredCategory ? (
-                  <>
-                    <span className="text-lg font-black text-slate-900 leading-none">
-                      {hoveredCategory.percent}%
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-bold mt-0.5 truncate max-w-[90px]">
-                      {hoveredCategory.name.split(' ')[0]}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
-                      Tổng Cộng
-                    </span>
-                    <span className="text-base font-black text-slate-900">
-                      100%
-                    </span>
-                  </>
-                )}
+            {categoryShares.length === 0 ? (
+              <div className="py-16 text-center text-xs text-slate-400">
+                {isLoading ? 'Đang tính tỷ trọng theo thể loại...' : 'Chưa có dữ liệu bán sách theo thể loại.'}
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="relative flex items-center justify-center my-4">
+                  <svg width="180" height="180" viewBox="0 0 160 160" className="transform -rotate-90">
+                    {donutSegments.map((cat, i) => (
+                      <circle
+                        key={cat.slug || i}
+                        cx="80"
+                        cy="80"
+                        r={radius}
+                        fill="transparent"
+                        stroke={cat.color}
+                        strokeWidth="20"
+                        strokeDasharray={cat.strokeDasharray}
+                        strokeDashoffset={cat.strokeDashoffset}
+                        className="transition-all duration-300 hover:opacity-80 cursor-pointer"
+                        onMouseEnter={() => setHoveredCategory(cat)}
+                        onMouseLeave={() => setHoveredCategory(null)}
+                      />
+                    ))}
+                  </svg>
 
-            {/* Danh sách Legend chú giải */}
-            <div className="space-y-2.5 pt-2">
-              {CATEGORY_SHARE_DATA.map((cat, idx) => (
-                <div
-                  key={idx}
-                  onMouseEnter={() => setHoveredCategory(cat)}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                  className={`flex items-center justify-between text-xs p-1.5 rounded-xl transition-colors cursor-pointer ${
-                    hoveredCategory?.slug === cat.slug ? 'bg-slate-100 font-bold' : 'hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-3 h-3 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: cat.color }}
-                    />
-                    <span className="text-slate-700 truncate">{cat.name}</span>
-                  </div>
-                  <div className="text-right flex-shrink-0 ml-2 font-bold text-slate-900">
-                    <span>{cat.percent}%</span>
-                    <span className="text-[10px] text-slate-400 block font-normal">
-                      {(cat.revenue / 1000000).toFixed(1)} tr
-                    </span>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+                    {hoveredCategory ? (
+                      <>
+                        <span className="text-lg font-black text-slate-900 leading-none">
+                          {hoveredCategory.percent}%
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-bold mt-0.5 truncate max-w-[96px]">
+                          {hoveredCategory.name}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                          Tổng Cộng
+                        </span>
+                        <span className="text-base font-black text-slate-900">
+                          100%
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
+
+                <div className="space-y-2.5 pt-2">
+                  {categoryShares.map((cat, idx) => (
+                    <div
+                      key={cat.slug || idx}
+                      onMouseEnter={() => setHoveredCategory(cat)}
+                      onMouseLeave={() => setHoveredCategory(null)}
+                      className={`flex items-center justify-between text-xs p-1.5 rounded-xl transition-colors cursor-pointer ${
+                        hoveredCategory?.slug === cat.slug ? 'bg-slate-100 font-bold' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: cat.color }}
+                        />
+                        <span className="text-slate-700 truncate">{cat.name}</span>
+                      </div>
+                      <div className="text-right flex-shrink-0 ml-2 font-bold text-slate-900">
+                        <span>{cat.percent}%</span>
+                        <span className="text-[10px] text-slate-400 block font-normal">
+                          {cat.revenue.toLocaleString('vi-VN')} đ
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="mt-4 pt-3 border-t border-slate-100 text-center">
@@ -856,7 +764,7 @@ export default function DashboardOverview() {
       {/* 3. KHU VỰC DANH SÁCH & CẢNH BÁO NHANH */}
       {/* ========================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* BẢNG 5 ĐƠN HÀNG MỚI NHẤT CẦN XÁC NHẬN (7/12) */}
+        {/* BẢNG ĐƠN HÀNG MỚI NHẤT CẦN XÁC NHẬN (7/12) */}
         <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200/90 shadow-xs overflow-hidden flex flex-col justify-between">
           <div>
             <div className="p-5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
@@ -896,71 +804,77 @@ export default function DashboardOverview() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {ordersToConfirm.map((ord) => (
-                    <tr key={ord.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-sky-600">
-                        {ord.orderCode}
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-slate-800 truncate max-w-[120px]">{ord.customerName}</p>
-                        <p className="text-[11px] text-slate-400">{ord.customerPhone}</p>
-                      </td>
-                      <td className="py-3 px-4 font-black text-rose-600">
-                        {ord.totalAmount.toLocaleString('vi-VN')} đ
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="uppercase text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 block w-max mb-0.5">
-                          {ord.paymentMethod}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold ${
-                            ord.paymentStatus === 'paid' ? 'text-emerald-600' : 'text-amber-600'
-                          }`}
-                        >
-                          {ord.paymentStatus === 'paid' ? 'Đã thu tiền' : 'Thu tiền COD'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {ord.orderStatus === 'pending' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 animate-pulse">
-                            <Clock className="w-3 h-3" /> Chờ duyệt
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
-                            <CheckCircle2 className="w-3 h-3" /> Đã duyệt
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Nút Xem nhanh đơn hàng mở modal */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenQuickViewOrder(ord)}
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-sky-600 hover:border-sky-300 transition-colors cursor-pointer"
-                            title="Xem chi tiết các món trong đơn"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Nút Duyệt nhanh */}
-                          {ord.orderStatus === 'pending' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickConfirmOrder(ord)}
-                              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] transition-colors cursor-pointer"
-                            >
-                              Duyệt
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-slate-400 font-semibold px-1">
-                              Đã xử lý
-                            </span>
-                          )}
-                        </div>
+                  {ordersToConfirm.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-4 text-center text-xs text-slate-400">
+                        {isLoading ? 'Đang tải danh sách đơn hàng chờ duyệt...' : 'Không có đơn hàng nào đang chờ xác nhận.'}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    ordersToConfirm.map((ord) => (
+                      <tr key={ord.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-mono font-bold text-sky-600">
+                          {ord.orderCode}
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-slate-800 truncate max-w-[120px]">{ord.customerName}</p>
+                          <p className="text-[11px] text-slate-400">{ord.customerPhone}</p>
+                        </td>
+                        <td className="py-3 px-4 font-black text-rose-600">
+                          {ord.totalAmount.toLocaleString('vi-VN')} đ
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="uppercase text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 block w-max mb-0.5">
+                            {ord.paymentMethod}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold ${
+                              ord.paymentStatus === 'paid' ? 'text-emerald-600' : 'text-amber-600'
+                            }`}
+                          >
+                            {ord.paymentStatus === 'paid' ? 'Đã thu tiền' : 'Thu tiền COD'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          {ord.orderStatus === 'pending' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 animate-pulse">
+                              <Clock className="w-3 h-3" /> Chờ duyệt
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
+                              <CheckCircle2 className="w-3 h-3" /> Đã duyệt
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenQuickViewOrder(ord)}
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-sky-600 hover:border-sky-300 transition-colors cursor-pointer"
+                              title="Xem chi tiết các món trong đơn"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+
+                            {ord.orderStatus === 'pending' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickConfirmOrder(ord)}
+                                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] transition-colors cursor-pointer"
+                              >
+                                Duyệt
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-semibold px-1">
+                                Đã xử lý
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -986,54 +900,68 @@ export default function DashboardOverview() {
               </div>
             </div>
 
-            <div className="divide-y divide-slate-100">
-              {lowStockBooks.map((book) => (
-                <div
-                  key={book.id}
-                  className="p-3.5 sm:p-4 hover:bg-slate-50/70 transition-colors flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={book.thumbnail}
-                      alt={book.title}
-                      className="w-10 h-13 object-cover rounded-lg shadow-2xs flex-shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-800 truncate" title={book.title}>
-                        {book.title}
-                      </p>
-                      <p className="text-[10px] text-slate-400 font-mono">
-                        SKU: {book.sku} • {book.categoryName}
-                      </p>
-                      <p className="text-[11px] font-black text-rose-600 mt-0.5">
-                        {(book.salePrice || 0).toLocaleString('vi-VN')} đ
-                      </p>
+            {lowStockBooks.length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-500">
+                {isLoading ? (
+                  'Đang kiểm tra tồn kho...'
+                ) : (
+                  <div className="space-y-1">
+                    <p className="font-bold text-emerald-700">Tồn kho ổn định</p>
+                    <p className="text-slate-400">
+                      Hiện không có đầu sách đang bán nào có tồn kho ≤ 5 cuốn.
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {lowStockBooks.map((book) => (
+                  <div
+                    key={book.id}
+                    className="p-3.5 sm:p-4 hover:bg-slate-50/70 transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={book.thumbnail}
+                        alt={book.title}
+                        className="w-10 h-13 object-cover rounded-lg shadow-2xs flex-shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-800 truncate" title={book.title}>
+                          {book.title}
+                        </p>
+                        <p className="text-[10px] text-slate-400 font-mono">
+                          SKU: {book.sku} • {book.categoryName}
+                        </p>
+                        <p className="text-[11px] font-black text-rose-600 mt-0.5">
+                          {(book.salePrice || 0).toLocaleString('vi-VN')} đ
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                          book.stockQuantity === 0
+                            ? 'bg-rose-100 text-rose-700 animate-bounce'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {book.stockQuantity === 0 ? 'Hết hàng' : `Còn ${book.stockQuantity} cuốn`}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRestock(book)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-sky-500 hover:bg-sky-50 text-sky-700 font-bold text-[10px] transition-colors cursor-pointer"
+                      >
+                        + Nhập kho
+                      </button>
                     </div>
                   </div>
-
-                  {/* Cột Tồn kho & Nút Nhập */}
-                  <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                        book.stockQuantity === 0
-                          ? 'bg-rose-100 text-rose-700 animate-bounce'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {book.stockQuantity === 0 ? 'Hết hàng' : `Còn ${book.stockQuantity} cuốn`}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRestock(book, book.stockQuantity)}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-sky-500 hover:bg-sky-50 text-sky-700 font-bold text-[10px] transition-colors cursor-pointer"
-                    >
-                      + Nhập kho
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="p-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between text-xs px-4">
@@ -1060,7 +988,6 @@ export default function DashboardOverview() {
       {selectedOrderForModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden font-sans">
-            {/* Header Modal */}
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center">
@@ -1071,7 +998,7 @@ export default function DashboardOverview() {
                     Chi Tiết Đơn: {selectedOrderForModal.orderCode}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Thời gian đặt: {selectedOrderForModal.createdAt}
+                    Thời gian đặt: {formatDateTime(selectedOrderForModal.createdAt)}
                   </p>
                 </div>
               </div>
@@ -1085,9 +1012,7 @@ export default function DashboardOverview() {
               </button>
             </div>
 
-            {/* Nội dung đơn hàng */}
             <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
-              {/* Thông tin người nhận */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
                 <p className="font-bold text-slate-800">
                   Người nhận: {selectedOrderForModal.customerName} ({selectedOrderForModal.customerPhone})
@@ -1104,7 +1029,6 @@ export default function DashboardOverview() {
                 </div>
               </div>
 
-              {/* Danh sách sách đặt mua */}
               <div>
                 <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
                   Danh Mục Sách Đặt Mua ({selectedOrderForModal.items.length} đầu sách)
@@ -1134,7 +1058,6 @@ export default function DashboardOverview() {
                 </div>
               </div>
 
-              {/* Bảng tính tiền chi tiết */}
               <div className="pt-2 space-y-1.5 text-xs text-slate-600 border-t border-slate-100">
                 <div className="flex justify-between">
                   <span>Phí giao hàng:</span>
@@ -1157,7 +1080,6 @@ export default function DashboardOverview() {
               </div>
             </div>
 
-            {/* Footer Modal Actions */}
             <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
               <Link
                 to={`/admin/orders/${selectedOrderForModal.orderCode}`}
@@ -1191,7 +1113,7 @@ export default function DashboardOverview() {
           </div>
         </div>
       )}
-      {/* Modal Tạo Phiếu Nhập Kho WMS */}
+
       <CreateGoodsReceiptModal
         isOpen={isReceiptModalOpen}
         onClose={() => setIsReceiptModalOpen(false)}

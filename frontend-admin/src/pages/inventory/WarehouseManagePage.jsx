@@ -1689,8 +1689,12 @@ export default function WarehouseManagePage({ defaultTab }) {
                           <span className="font-mono text-sky-700 text-[10px]">SKU: {it.bookSku}</span>
                         </td>
                         <td className="py-2.5 px-3 text-center font-bold">{it.quantity}</td>
-                        <td className="py-2.5 px-3 text-right">{Number(it.costPrice).toLocaleString('vi-VN')} đ</td>
-                        <td className="py-2.5 px-3 text-right font-black">{Number(it.totalPrice).toLocaleString('vi-VN')} đ</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                          {Number(it.importPrice ?? it.costPrice ?? 0).toLocaleString('vi-VN')} đ
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-black">
+                          {Number(it.totalPrice ?? (Number(it.quantity || 0) * Number(it.importPrice ?? it.costPrice ?? 0))).toLocaleString('vi-VN')} đ
+                        </td>
                       </tr>
                     ))}
                   </tbody>

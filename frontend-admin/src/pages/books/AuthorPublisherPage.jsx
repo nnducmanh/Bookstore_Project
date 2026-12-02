@@ -20,6 +20,19 @@ import adminService from '../../services/adminService';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { usePopup } from '../../context/PopupContext';
 
+const generateSlug = (text) => {
+  if (!text) return '';
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+};
+
 export default function AuthorPublisherPage({ initialTab = 'authors' }) {
   const { user } = useAdminAuth();
   const isAdmin = user?.role === 'admin';
@@ -32,8 +45,10 @@ export default function AuthorPublisherPage({ initialTab = 'authors' }) {
   const [authorSearch, setAuthorSearch] = useState('');
   const [isAuthorModalOpen, setIsAuthorModalOpen] = useState(false);
   const [editingAuthor, setEditingAuthor] = useState(null);
+  const [isSlugManual, setIsSlugManual] = useState(false);
   const [authorFormData, setAuthorFormData] = useState({
     name: '',
+    slug: '',
     nationality: 'Việt Nam',
     avatar: '',
     biography: '',
@@ -111,15 +126,19 @@ export default function AuthorPublisherPage({ initialTab = 'authors' }) {
   const handleOpenAuthorModal = (author = null) => {
     setEditingAuthor(author);
     if (author) {
+      setIsSlugManual(true);
       setAuthorFormData({
         name: author.name,
+        slug: author.slug || generateSlug(author.name),
         nationality: author.nationality || 'Việt Nam',
         avatar: author.avatar || '',
         biography: author.biography || '',
       });
     } else {
+      setIsSlugManual(false);
       setAuthorFormData({
         name: '',
+        slug: '',
         nationality: 'Việt Nam',
         avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
         biography: '',
@@ -135,8 +154,10 @@ export default function AuthorPublisherPage({ initialTab = 'authors' }) {
       return;
     }
 
+    const finalSlug = (authorFormData.slug || '').trim() || generateSlug(authorFormData.name);
     const payload = {
       name: authorFormData.name.trim(),
+      slug: finalSlug,
       nationality: authorFormData.nationality.trim(),
       avatarUrl: authorFormData.avatar.trim() || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
       biography: authorFormData.biography.trim(),
@@ -153,7 +174,8 @@ export default function AuthorPublisherPage({ initialTab = 'authors' }) {
       setIsAuthorModalOpen(false);
       await loadData();
     } catch (err) {
-      popupError('Không thể lưu tác giả lúc này. Vui lòng kiểm tra lại thông tin.', 'Lỗi Thao Tác');
+      const msg = err.response?.data?.message || err.message || 'Không thể lưu tác giả lúc này. Vui lòng kiểm tra lại thông tin.';
+      popupError(msg, 'Lỗi Thao Tác');
     }
   };
 
@@ -532,9 +554,32 @@ export default function AuthorPublisherPage({ initialTab = 'authors' }) {
                 <input
                   type="text"
                   value={authorFormData.name}
-                  onChange={(e) => setAuthorFormData({ ...authorFormData, name: e.target.value })}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setAuthorFormData((prev) => ({
+                      ...prev,
+                      name: nextName,
+                      slug: isSlugManual ? prev.slug : generateSlug(nextName),
+                    }));
+                  }}
                   placeholder="Vd: Nguyễn Nhật Ánh"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-sky-500 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Slug (Đường dẫn tĩnh) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={authorFormData.slug}
+                  onChange={(e) => {
+                    setIsSlugManual(true);
+                    setAuthorFormData({ ...authorFormData, slug: e.target.value });
+                  }}
+                  placeholder="vd: nguyen-nhat-anh (tự động tạo theo tên)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 font-mono text-xs focus:border-sky-500 focus:outline-hidden"
                 />
               </div>
 

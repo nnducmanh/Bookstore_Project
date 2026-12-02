@@ -27,9 +27,9 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     Page<Order> findByUserIdAndOrderStatusOrderByCreatedAtDesc(Long userId, OrderStatus orderStatus, Pageable pageable);
 
     /**
-     * Tính tổng doanh thu thực tế (đã thanh toán hoặc hoàn tất, loại trừ đơn hủy và hoàn tiền) trong khoảng thời gian.
+     * Tính tổng doanh thu thuần (tiền sách sau giảm giá, KHÔNG bao gồm phí ship thu hộ) từ các đơn đã thanh toán hoặc hoàn tất.
      */
-    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o " +
+    @Query("SELECT COALESCE(SUM(CASE WHEN (o.subtotal - COALESCE(o.discountAmount, 0)) > 0 THEN (o.subtotal - COALESCE(o.discountAmount, 0)) ELSE 0 END), 0) FROM Order o " +
            "WHERE o.createdAt >= :startDate AND o.createdAt <= :endDate " +
            "AND o.orderStatus != be.web_ban_sach.entity.enums.OrderStatus.cancelled " +
            "AND (o.paymentStatus IS NULL OR o.paymentStatus != be.web_ban_sach.entity.enums.PaymentStatus.refunded) " +
@@ -43,9 +43,9 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     Long countPendingOrders();
 
     /**
-     * Thống kê doanh thu thực tế và số lượng đơn hàng theo từng ngày từ startDate đến nay.
+     * Thống kê doanh thu thuần (không gồm phí ship) và số lượng đơn hàng theo từng ngày từ startDate đến nay.
      */
-    @Query("SELECT FUNCTION('DATE', o.createdAt), COALESCE(SUM(o.totalAmount), 0), COUNT(o.id) " +
+    @Query("SELECT FUNCTION('DATE', o.createdAt), COALESCE(SUM(CASE WHEN (o.subtotal - COALESCE(o.discountAmount, 0)) > 0 THEN (o.subtotal - COALESCE(o.discountAmount, 0)) ELSE 0 END), 0), COUNT(o.id) " +
            "FROM Order o " +
            "WHERE o.createdAt >= :startDate " +
            "AND o.orderStatus != be.web_ban_sach.entity.enums.OrderStatus.cancelled " +
@@ -53,6 +53,41 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
            "AND (o.paymentStatus = be.web_ban_sach.entity.enums.PaymentStatus.paid OR o.orderStatus = be.web_ban_sach.entity.enums.OrderStatus.completed) " +
            "GROUP BY FUNCTION('DATE', o.createdAt) ORDER BY FUNCTION('DATE', o.createdAt) ASC")
     List<Object[]> getDailyRevenueSinceDate(@Param("startDate") LocalDateTime startDate);
+
+    /**
+     * Đếm tổng số đơn hàng được tạo trong khoảng thời gian.
+     */
+    @Query("SELECT COUNT(o.id) FROM Order o WHERE o.createdAt >= :startDate AND o.createdAt <= :endDate")
+    Long countOrdersBetweenDates(@Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
+
+    /**
+     * Đếm số đơn hàng hợp lệ (đã thanh toán hoặc hoàn thành, loại trừ hủy/hoàn tiền) trong khoảng thời gian.
+     */
+    @Query("SELECT COUNT(o.id) FROM Order o " +
+           "WHERE o.createdAt >= :startDate AND o.createdAt <= :endDate " +
+           "AND o.orderStatus != be.web_ban_sach.entity.enums.OrderStatus.cancelled " +
+           "AND (o.paymentStatus IS NULL OR o.paymentStatus != be.web_ban_sach.entity.enums.PaymentStatus.refunded) " +
+           "AND (o.paymentStatus = be.web_ban_sach.entity.enums.PaymentStatus.paid OR o.orderStatus = be.web_ban_sach.entity.enums.OrderStatus.completed)")
+    Long countValidOrdersBetweenDates(@Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
+
+    /**
+     * Tải toàn bộ đơn hàng kèm chi tiết sách trong khoảng thời gian phục vụ tổng hợp báo cáo.
+     */
+    @Query("SELECT DISTINCT o FROM Order o LEFT JOIN FETCH o.items i LEFT JOIN FETCH i.book " +
+           "WHERE o.createdAt >= :startDate AND o.createdAt <= :endDate")
+    List<Order> findOrdersWithItemsBetweenDates(@Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
+
+    /**
+     * Thống kê doanh thu thuần (không gồm phí ship) và số lượng đơn hàng theo từng tháng trong khoảng thời gian.
+     */
+    @Query("SELECT FUNCTION('MONTH', o.createdAt), COALESCE(SUM(CASE WHEN (o.subtotal - COALESCE(o.discountAmount, 0)) > 0 THEN (o.subtotal - COALESCE(o.discountAmount, 0)) ELSE 0 END), 0), COUNT(o.id) " +
+           "FROM Order o " +
+           "WHERE o.createdAt >= :startDate AND o.createdAt <= :endDate " +
+           "AND o.orderStatus != be.web_ban_sach.entity.enums.OrderStatus.cancelled " +
+           "AND (o.paymentStatus IS NULL OR o.paymentStatus != be.web_ban_sach.entity.enums.PaymentStatus.refunded) " +
+           "AND (o.paymentStatus = be.web_ban_sach.entity.enums.PaymentStatus.paid OR o.orderStatus = be.web_ban_sach.entity.enums.OrderStatus.completed) " +
+           "GROUP BY FUNCTION('MONTH', o.createdAt) ORDER BY FUNCTION('MONTH', o.createdAt) ASC")
+    List<Object[]> getMonthlyRevenueBetweenDates(@Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
 
     /**
      * Tìm các đơn hàng đang giao (shipping) quá hạn 7 ngày và không có khiếu nại để tự động hoàn tất.

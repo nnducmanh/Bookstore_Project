@@ -502,7 +502,7 @@ export default function BookListPage() {
           {/* 2. BOOK GRID */}
           {loadError ? (
             <div className="bg-rose-50 rounded-3xl p-8 text-center border border-rose-200 text-rose-700 text-xs font-semibold">
-              Không thể tải dữ liệu từ Backend: {loadError}
+              {loadError}
             </div>
           ) : isLoading ? (
             <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/80 text-slate-400 text-xs font-semibold animate-pulse">

@@ -45,6 +45,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final BookRepository bookRepository;
     private final CouponRepository couponRepository;
     private final be.web_ban_sach.service.AdminNotificationService adminNotificationService;
+    private final be.web_ban_sach.service.BookSoldCountService bookSoldCountService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
@@ -201,11 +202,13 @@ public class PaymentServiceImpl implements PaymentService {
         paymentTransactionRepository.save(transaction);
 
         if (isSuccess) {
+            boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
             order.setPaymentStatus(PaymentStatus.paid);
             if (order.getOrderStatus() == OrderStatus.pending) {
                 order.setOrderStatus(OrderStatus.confirmed);
             }
             orderRepository.save(order);
+            bookSoldCountService.syncOnTransition(order, wasCounted);
             log.info("VNPay IPN: Thanh toán thành công cho đơn hàng [{}]", orderCode);
             notifyVnPayPaid(order);
         } else {
@@ -239,11 +242,13 @@ public class PaymentServiceImpl implements PaymentService {
         String responseCode = params.get("vnp_ResponseCode");
         if ("00".equals(responseCode)) {
             if (order.getPaymentStatus() != PaymentStatus.paid) {
+                boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
                 order.setPaymentStatus(PaymentStatus.paid);
                 if (order.getOrderStatus() == OrderStatus.pending) {
                     order.setOrderStatus(OrderStatus.confirmed);
                 }
                 order = orderRepository.save(order);
+                bookSoldCountService.syncOnTransition(order, wasCounted);
                 notifyVnPayPaid(order);
             }
         } else {
@@ -255,6 +260,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private void autoCancelFailedOrder(Order order, String reason) {
         if (order.getOrderStatus() == OrderStatus.pending) {
+            boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
             order.setOrderStatus(OrderStatus.cancelled);
             order.setPaymentStatus(PaymentStatus.unpaid);
             order.setCancelledReason(reason);
@@ -268,13 +274,12 @@ public class PaymentServiceImpl implements PaymentService {
                     Book book = item.getBook();
                     if (book != null) {
                         book.setStockQuantity(book.getStockQuantity() + item.getQuantity());
-                        long newSold = Math.max(0, book.getSoldCount() - item.getQuantity());
-                        book.setSoldCount(newSold);
                         bookRepository.save(book);
                     }
                 }
             }
             orderRepository.save(order);
+            bookSoldCountService.syncOnTransition(order, wasCounted);
             log.info("Hệ thống tự động hủy đơn [{}] do thanh toán thất bại.", order.getOrderCode());
         }
     }

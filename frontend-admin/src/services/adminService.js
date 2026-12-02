@@ -15,6 +15,19 @@ export const adminService = {
   },
 
   /**
+   * Lấy dữ liệu Báo cáo & Phân tích doanh thu theo kỳ (7days | this_month | this_quarter)
+   */
+  getReports: async (period = 'this_month') => {
+    try {
+      const response = await apiClient.get('/admin/reports', { params: { period } });
+      return response.data || response;
+    } catch (err) {
+      console.warn('[adminService] Không thể lấy dữ liệu báo cáo từ API:', err.message);
+      return null;
+    }
+  },
+
+  /**
    * Lấy danh sách sách quản trị
    */
   getBooks: async (params = {}) => {

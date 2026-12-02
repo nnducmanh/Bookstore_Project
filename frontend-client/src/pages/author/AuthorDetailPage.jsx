@@ -82,7 +82,7 @@ export default function AuthorDetailPage() {
           })
         );
       }
-    }).catch(() => {});
+    }).catch(() => { });
 
     bookService.getBooks({ authorSlug: slug, size: 24 }).then((res) => {
       if (isMounted) {
@@ -195,7 +195,6 @@ export default function AuthorDetailPage() {
 
       {/* 2. HERO PROFILE TÁC GIẢ */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-10 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-sky-100/60 via-indigo-50/40 to-transparent rounded-full -mr-20 -mt-20 pointer-events-none"></div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start relative z-10">
           {/* Avatar tác giả */}

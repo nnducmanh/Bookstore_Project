@@ -12,6 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.text.Normalizer;
 import java.util.List;
 import java.util.Map;
 
@@ -45,16 +46,31 @@ public class AuthorController {
     @Transactional
     public ResponseEntity<ApiResponse<AuthorSummaryResponse>> createAuthor(@RequestBody Map<String, Object> body) {
         String name = body.get("name") != null ? body.get("name").toString().trim() : "";
-        String slug = body.get("slug") != null ? body.get("slug").toString().trim().replaceAll("^/+", "") : "";
+        String rawSlug = body.get("slug") != null ? body.get("slug").toString().trim().replaceAll("^/+", "") : "";
         String biography = body.get("biography") != null ? body.get("biography").toString().trim() : "";
         String avatarUrl = body.get("avatarUrl") != null ? body.get("avatarUrl").toString().trim()
                 : (body.get("avatar") != null ? body.get("avatar").toString().trim() : null);
 
-        if (name.isEmpty() || slug.isEmpty()) {
-            throw new BadRequestException("Tên tác giả và Slug không được để trống!");
+        if (name.isEmpty()) {
+            throw new BadRequestException("Tên tác giả không được để trống!");
         }
-        if (authorRepository.existsBySlug(slug)) {
-            throw new BadRequestException("Slug tác giả '" + slug + "' đã tồn tại!");
+
+        boolean slugProvided = !rawSlug.isEmpty();
+        String slug = slugProvided ? toSlug(rawSlug) : toSlug(name);
+        if (slug.isEmpty()) {
+            slug = "tac-gia-" + System.currentTimeMillis();
+        }
+
+        if (slugProvided) {
+            if (authorRepository.existsBySlug(slug)) {
+                throw new BadRequestException("Slug tác giả '" + slug + "' đã tồn tại!");
+            }
+        } else {
+            String baseSlug = slug;
+            int suffix = 2;
+            while (authorRepository.existsBySlug(slug)) {
+                slug = baseSlug + "-" + suffix++;
+            }
         }
 
         Author author = Author.builder()
@@ -66,6 +82,18 @@ public class AuthorController {
 
         Author saved = authorRepository.save(author);
         return ResponseEntity.ok(ApiResponse.success("Thêm mới tác giả thành công!", AuthorSummaryResponse.fromEntity(saved, "Tác giả")));
+    }
+
+    private String toSlug(String input) {
+        if (input == null) return "";
+        String normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D')
+                .toLowerCase()
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        return normalized;
     }
 
     @PutMapping("/{id}")
