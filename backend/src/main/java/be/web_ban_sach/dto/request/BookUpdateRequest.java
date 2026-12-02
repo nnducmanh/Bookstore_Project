@@ -42,6 +42,9 @@ public class BookUpdateRequest {
     @DecimalMin(value = "0.0", inclusive = true, message = "Giá bán phải lớn hơn hoặc bằng 0")
     private BigDecimal salePrice;
 
+    @DecimalMin(value = "0.0", inclusive = true, message = "Giá vốn phải lớn hơn hoặc bằng 0")
+    private BigDecimal costPrice;
+
     @NotNull(message = "Số lượng tồn kho không được để trống")
     @Min(value = 0, message = "Số lượng tồn kho phải lớn hơn hoặc bằng 0")
     private Integer stockQuantity;

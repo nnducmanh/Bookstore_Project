@@ -72,6 +72,7 @@ public class OrderServiceImpl implements OrderService {
     private final CouponRepository couponRepository;
     private final PaymentService paymentService;
     private final AdminNotificationService adminNotificationService;
+    private final be.web_ban_sach.service.BookSoldCountService bookSoldCountService;
 
     @Override
     @Transactional
@@ -121,10 +122,9 @@ public class OrderServiceImpl implements OrderService {
                 throw new BadRequestException("Sách '" + book.getTitle() + "' chỉ còn lại " + book.getStockQuantity() + " cuốn trong kho, không đủ số lượng bạn yêu cầu!");
             }
 
-            // Trừ số lượng tồn kho và tăng số lượng bán
+            // Trừ số lượng tồn kho để giữ hàng (soldCount chỉ tăng khi đơn được paid hoặc completed)
             int stockBefore = book.getStockQuantity();
             book.setStockQuantity(book.getStockQuantity() - itemReq.getQuantity());
-            book.setSoldCount(book.getSoldCount() + itemReq.getQuantity());
             bookRepository.save(book);
             adminNotificationService.notifyStockDropped(book.getId(), book.getTitle(), stockBefore, book.getStockQuantity());
 
@@ -136,6 +136,7 @@ public class OrderServiceImpl implements OrderService {
                     .bookTitle(book.getTitle())
                     .sku(book.getSku())
                     .price(book.getSalePrice())
+                    .costPrice(book.getCostPrice() != null ? book.getCostPrice() : BigDecimal.ZERO)
                     .quantity(itemReq.getQuantity())
                     .totalPrice(lineTotal)
                     .build();
@@ -350,6 +351,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         // 1. Đổi trạng thái đơn sang CANCELLED và ghi nhận lý do
+        boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
         order.setOrderStatus(OrderStatus.cancelled);
         if (order.getPaymentStatus() == PaymentStatus.paid) {
             order.setPaymentStatus(PaymentStatus.refunded);
@@ -368,13 +370,12 @@ public class OrderServiceImpl implements OrderService {
                 Book book = item.getBook();
                 if (book != null) {
                     book.setStockQuantity(book.getStockQuantity() + item.getQuantity());
-                    long newSold = Math.max(0, book.getSoldCount() - item.getQuantity());
-                    book.setSoldCount(newSold);
                     bookRepository.save(book);
                     log.info("Hoàn trả tồn kho cho sách [{}]: +{} cuốn (Tồn kho mới: {})", book.getTitle(), item.getQuantity(), book.getStockQuantity());
                 }
             }
         }
+        bookSoldCountService.syncOnTransition(order, wasCounted);
 
         Order updatedOrder = orderRepository.save(order);
         log.info("Hủy đơn hàng thành công: Mã đơn [{}], Lý do: [{}]", updatedOrder.getOrderCode(), reason);
@@ -479,12 +480,14 @@ public class OrderServiceImpl implements OrderService {
         }
 
         // Nếu chuyển sang CANCELLED: hoàn kho, lượt dùng coupon và ghi nhận hoàn tiền nếu đã từng thanh toán
+        boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
         if (newStatus == OrderStatus.cancelled) {
             refundAndRestoreStock(order, StringUtils.hasText(request.getNote()) ? request.getNote() : "Quản trị viên hủy đơn hàng");
         }
 
         order.setOrderStatus(newStatus);
         Order updated = orderRepository.save(order);
+        bookSoldCountService.syncOnTransition(updated, wasCounted);
         log.info("Admin cập nhật trạng thái đơn [{}] từ [{}] sang [{}]", order.getOrderCode(), currentStatus, newStatus);
 
         return OrderDetailResponse.fromEntity(updated);
@@ -501,6 +504,7 @@ public class OrderServiceImpl implements OrderService {
             throw new BadRequestException("Chỉ có thể xác nhận nhận hàng khi đơn đang ở trạng thái Đang giao hàng (shipping)!");
         }
 
+        boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
         order.setOrderStatus(OrderStatus.completed);
         order.setDeliveryIssueReported(false);
         if (order.getPaymentMethod() == PaymentMethod.cod && order.getPaymentStatus() == PaymentStatus.unpaid) {
@@ -508,6 +512,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         Order updated = orderRepository.save(order);
+        bookSoldCountService.syncOnTransition(updated, wasCounted);
         log.info("Khách hàng [{}] đã xác nhận nhận hàng thành công cho đơn [{}]", userId, order.getOrderCode());
         return OrderDetailResponse.fromEntity(updated);
     }
@@ -551,6 +556,7 @@ public class OrderServiceImpl implements OrderService {
 
         String cleanAction = action != null ? action.trim().toUpperCase() : "CONTINUE_SHIPPING";
         String note = StringUtils.hasText(adminNote) ? adminNote.trim() : null;
+        boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
 
         switch (cleanAction) {
             case "CONTINUE_SHIPPING" -> {
@@ -583,6 +589,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         Order updated = orderRepository.save(order);
+        bookSoldCountService.syncOnTransition(updated, wasCounted);
         return OrderDetailResponse.fromEntity(updated);
     }
 
@@ -598,6 +605,7 @@ public class OrderServiceImpl implements OrderService {
         if (eligibleOrders.isEmpty()) return;
 
         for (Order order : eligibleOrders) {
+            boolean wasCounted = bookSoldCountService.isOrderCountedAsSold(order);
             order.setOrderStatus(OrderStatus.completed);
             order.setDeliveryIssueReported(false);
             order.setAdminDeliveryNote("Hệ thống tự động hoàn tất đơn hàng sau 7 ngày giao hàng.");
@@ -605,6 +613,7 @@ public class OrderServiceImpl implements OrderService {
                 order.setPaymentStatus(PaymentStatus.paid);
             }
             orderRepository.save(order);
+            bookSoldCountService.syncOnTransition(order, wasCounted);
             log.info("Tự động hoàn thành đơn hàng [{}] sau 7 ngày ở trạng thái đang giao.", order.getOrderCode());
         }
     }
@@ -623,8 +632,6 @@ public class OrderServiceImpl implements OrderService {
                 Book book = item.getBook();
                 if (book != null) {
                     book.setStockQuantity(book.getStockQuantity() + item.getQuantity());
-                    long newSold = Math.max(0, book.getSoldCount() - item.getQuantity());
-                    book.setSoldCount(newSold);
                     bookRepository.save(book);
                 }
             }

@@ -301,14 +301,20 @@ public class InventoryServiceImpl implements InventoryService {
             int addedQty = item.getQuantity();
             int newStock = previousStock + addedQty;
 
-            // Tính giá vốn bình quân gia quyền (Weighted Average Cost)
+            // Tính giá vốn bình quân gia quyền (Weighted Average Cost) theo giá nhập thực tế (đã trừ chiết khấu dòng nếu có)
             BigDecimal oldCost = book.getCostPrice() != null ? book.getCostPrice() : BigDecimal.ZERO;
             BigDecimal currentTotalCostValue = oldCost.multiply(BigDecimal.valueOf(previousStock));
-            BigDecimal newAddedCostValue = item.getImportPrice().multiply(BigDecimal.valueOf(addedQty));
+            BigDecimal newAddedCostValue = item.getTotalPrice() != null
+                    ? item.getTotalPrice()
+                    : (item.getImportPrice() != null ? item.getImportPrice() : BigDecimal.ZERO)
+                            .multiply(BigDecimal.valueOf(addedQty));
+            BigDecimal netUnitCost = addedQty > 0
+                    ? newAddedCostValue.divide(BigDecimal.valueOf(addedQty), 2, RoundingMode.HALF_UP)
+                    : item.getImportPrice();
 
             BigDecimal newAverageCostPrice = (newStock > 0)
                     ? currentTotalCostValue.add(newAddedCostValue).divide(BigDecimal.valueOf(newStock), 2, RoundingMode.HALF_UP)
-                    : item.getImportPrice();
+                    : netUnitCost;
 
             book.setStockQuantity(newStock);
             book.setCostPrice(newAverageCostPrice);
@@ -324,7 +330,7 @@ public class InventoryServiceImpl implements InventoryService {
                     .quantityChange(addedQty)
                     .previousStock(previousStock)
                     .remainingStock(newStock)
-                    .unitCost(item.getImportPrice())
+                    .unitCost(netUnitCost)
                     .performedBy(performer)
                     .note("Nhập hàng NCC: " + po.getSupplier().getName())
                     .build();

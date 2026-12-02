@@ -63,7 +63,7 @@ export default function StaticPageLayout({ title, description, children }) {
 
         {/* Top Header Banner */}
         <div className="bg-gradient-to-r from-slate-900 via-sky-950 to-indigo-950 text-white rounded-3xl p-6 sm:p-10 shadow-lg shadow-sky-950/20 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-sky-500/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
+          
           <div className="relative z-10 max-w-2xl space-y-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 text-sky-300 text-xs font-bold border border-sky-400/30">
               <HelpCircle className="w-3.5 h-3.5" /> Trung Tâm Trợ Giúp BookStore

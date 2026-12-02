@@ -41,6 +41,9 @@ public class TopSellingBookResponse {
     @JsonProperty("sold_count")
     private Long soldCount;
 
+    @JsonProperty("total_revenue")
+    private BigDecimal totalRevenue;
+
     @JsonProperty("stock_quantity")
     private Integer stockQuantity;
 }

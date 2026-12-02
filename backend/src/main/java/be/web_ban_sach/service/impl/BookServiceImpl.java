@@ -182,6 +182,7 @@ public class BookServiceImpl implements BookService {
                 .previewContent(request.getPreviewContent())
                 .originalPrice(request.getOriginalPrice())
                 .salePrice(request.getSalePrice())
+                .costPrice(request.getCostPrice() != null ? request.getCostPrice() : BigDecimal.ZERO)
                 .stockQuantity(request.getStockQuantity() != null ? request.getStockQuantity() : 0)
                 .pages(request.getPages())
                 .coverType(request.getCoverType() != null ? request.getCoverType() : be.web_ban_sach.entity.enums.CoverType.paperback)
@@ -243,6 +244,9 @@ public class BookServiceImpl implements BookService {
         book.setPreviewContent(request.getPreviewContent());
         book.setOriginalPrice(request.getOriginalPrice());
         book.setSalePrice(request.getSalePrice());
+        if (request.getCostPrice() != null) {
+            book.setCostPrice(request.getCostPrice());
+        }
         if (request.getStockQuantity() != null) {
             book.setStockQuantity(request.getStockQuantity());
         }
@@ -441,6 +445,7 @@ public class BookServiceImpl implements BookService {
                 .isbn(book.getIsbn())
                 .originalPrice(book.getOriginalPrice())
                 .salePrice(book.getSalePrice())
+                .costPrice(book.getCostPrice() != null ? book.getCostPrice() : BigDecimal.ZERO)
                 .discountPercent(calculateDiscountPercent(book.getOriginalPrice(), book.getSalePrice()))
                 .stockQuantity(book.getStockQuantity())
                 .coverType(book.getCoverType())
@@ -491,6 +496,7 @@ public class BookServiceImpl implements BookService {
                 .description(book.getDescription())
                 .originalPrice(book.getOriginalPrice())
                 .salePrice(book.getSalePrice())
+                .costPrice(book.getCostPrice() != null ? book.getCostPrice() : BigDecimal.ZERO)
                 .discountPercent(calculateDiscountPercent(book.getOriginalPrice(), book.getSalePrice()))
                 .stockQuantity(book.getStockQuantity())
                 .pages(book.getPages())

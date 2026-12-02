@@ -433,7 +433,7 @@ public class DatabaseSeeder implements CommandLineRunner {
                 .publicationYear(pubYear)
                 .status(BookStatus.published)
                 .viewCount((long) (new Random().nextInt(500) + 100))
-                .soldCount((long) (new Random().nextInt(150) + 20))
+                .soldCount(0L)
                 .publisher(publisher)
                 .build();
 

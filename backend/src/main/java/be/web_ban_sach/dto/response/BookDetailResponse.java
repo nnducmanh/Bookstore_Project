@@ -34,6 +34,9 @@ public class BookDetailResponse {
     @JsonProperty("sale_price")
     private BigDecimal salePrice;
 
+    @JsonProperty("cost_price")
+    private BigDecimal costPrice;
+
     @JsonProperty("discount_percent")
     private Integer discountPercent;
 

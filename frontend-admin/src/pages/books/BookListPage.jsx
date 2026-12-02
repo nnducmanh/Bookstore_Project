@@ -64,6 +64,7 @@ const mapBookResponse = (b) => {
     thumbnail: b.thumbnailUrl || b.thumbnail_url || b.thumbnail || 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=400&q=80',
     salePrice: Number(b.salePrice ?? b.sale_price ?? 0),
     originalPrice: Number(b.originalPrice ?? b.original_price ?? 0),
+    costPrice: Number(b.costPrice ?? b.cost_price ?? 0),
     stockQuantity: Number(b.stockQuantity ?? b.stock_quantity ?? 0),
     status: b.status || 'published',
     coverType: b.coverType || b.cover_type || 'paperback',
@@ -316,7 +317,7 @@ export default function BookListPage() {
       return;
     }
 
-    const headers = ['ID', 'Mã SKU', 'ISBN', 'Tên Sách', 'Nhà Xuất Bản', 'Tác Giả', 'Thể Loại', 'Giá Bìa (VND)', 'Giá Bán (VND)', 'Tồn Kho', 'Trạng Thái', 'Ngày Tạo'];
+    const headers = ['ID', 'Mã SKU', 'ISBN', 'Tên Sách', 'Nhà Xuất Bản', 'Tác Giả', 'Thể Loại', 'Giá Bìa (VND)', 'Giá Bán (VND)', 'Giá Vốn (VND)', 'Tồn Kho', 'Trạng Thái', 'Ngày Tạo'];
     const rows = filteredBooks.map((b) => [
       b.id,
       `"${b.sku}"`,
@@ -327,6 +328,7 @@ export default function BookListPage() {
       `"${b.categoryNames.join(', ')}"`,
       b.originalPrice,
       b.salePrice,
+      b.costPrice,
       b.stockQuantity,
       b.status,
       b.createdAt,
@@ -549,7 +551,7 @@ export default function BookListPage() {
                 <th className="py-3 px-4 w-12 text-center">#</th>
                 <th className="py-3 px-4 min-w-[260px]">Thông Tin Sách</th>
                 <th className="py-3 px-4 min-w-[130px]">Thể Loại</th>
-                <th className="py-3 px-4 min-w-[140px]">Đơn Giá</th>
+                <th className="py-3 px-4 min-w-[155px]">Đơn Giá & Vốn</th>
                 <th className="py-3 px-4 text-center min-w-[110px]">Tồn Kho</th>
                 <th className="py-3 px-4 text-center min-w-[110px]">Hiển Thị</th>
                 <th className="py-3 px-4 text-right min-w-[120px]">Hành Động</th>
@@ -616,7 +618,7 @@ export default function BookListPage() {
                         </div>
                       </td>
 
-                      {/* Cột 4: Giá gốc & Giá bán */}
+                      {/* Cột 4: Giá gốc, Giá bán & Giá vốn */}
                       <td className="py-3.5 px-4">
                         <p className="font-black text-rose-600 text-sm">
                           {book.salePrice.toLocaleString('vi-VN')} đ
@@ -631,6 +633,12 @@ export default function BookListPage() {
                             </span>
                           </div>
                         )}
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Giá vốn:{' '}
+                          <span className="font-mono font-bold text-slate-700">
+                            {(book.costPrice ?? 0).toLocaleString('vi-VN')} đ
+                          </span>
+                        </p>
                       </td>
 
                       {/* Cột 5: Tồn kho (Highlight đỏ nếu hết hàng) */}
@@ -859,14 +867,17 @@ export default function BookListPage() {
                     Thể loại: <strong className="text-slate-900">{selectedBookForView.categoryNames.join(', ')}</strong>
                   </p>
 
-                  <div className="pt-2 flex items-baseline gap-2">
+                  <div className="pt-2 flex flex-wrap items-baseline gap-2">
                     <span className="text-lg font-black text-rose-600">
                       {selectedBookForView.salePrice.toLocaleString('vi-VN')} đ
                     </span>
                     <span className="line-through text-slate-400">
                       {selectedBookForView.originalPrice.toLocaleString('vi-VN')} đ
                     </span>
-                    <span className="ml-2 font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                    <span className="font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono">
+                      Giá vốn: {(selectedBookForView.costPrice ?? 0).toLocaleString('vi-VN')} đ
+                    </span>
+                    <span className="font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
                       Tồn kho: {selectedBookForView.stockQuantity} cuốn
                     </span>
                   </div>

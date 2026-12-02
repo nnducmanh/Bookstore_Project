@@ -43,12 +43,16 @@ public class AdminReportService {
                 "SELECT order_status, COUNT(*) AS orders, COALESCE(SUM(total_amount),0) AS amount "
                         + "FROM orders WHERE created_at >= ? AND created_at < ? GROUP BY order_status", fromTs, toTs);
         Map<String, Object> valid = jdbc.queryForMap(
-                "SELECT COUNT(*) AS orders, COALESCE(SUM(total_amount),0) AS revenue, COALESCE(AVG(total_amount),0) AS avg_order "
+                "SELECT COUNT(*) AS orders, COALESCE(SUM(GREATEST(0, subtotal - COALESCE(discount_amount,0))),0) AS net_revenue, "
+                        + "COALESCE(AVG(GREATEST(0, subtotal - COALESCE(discount_amount,0))),0) AS avg_order "
                         + "FROM orders WHERE order_status <> 'cancelled' AND created_at >= ? AND created_at < ?", fromTs, toTs);
         Map<String, Object> profit = jdbc.queryForMap(
-                "SELECT COALESCE(SUM(oi.total_price - oi.quantity * COALESCE(b.cost_price,0)),0) AS gross_profit_estimate "
+                "SELECT COALESCE((SELECT SUM(GREATEST(0, o.subtotal - COALESCE(o.discount_amount,0))) FROM orders o "
+                        + "WHERE o.order_status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ?), 0) "
+                        + "- COALESCE((SELECT SUM(oi.quantity * COALESCE(oi.cost_price, b.cost_price, 0)) "
                         + "FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN books b ON b.id = oi.book_id "
-                        + "WHERE o.order_status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ?", fromTs, toTs);
+                        + "WHERE o.order_status <> 'cancelled' AND o.created_at >= ? AND o.created_at < ?), 0) AS gross_profit_estimate",
+                fromTs, toTs, fromTs, toTs);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("period", from + " đến " + to);
         r.put("valid_orders_excluding_cancelled", valid);

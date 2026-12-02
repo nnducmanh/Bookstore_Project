@@ -48,6 +48,7 @@ export default function BookFormModal({
     categoryIds: [],
     originalPrice: '',
     salePrice: '',
+    costPrice: '',
     stockQuantity: '',
     status: 'published',
     pages: '',
@@ -77,6 +78,7 @@ export default function BookFormModal({
           categoryIds: bookToEdit.categoryIds || [],
           originalPrice: bookToEdit.originalPrice ? bookToEdit.originalPrice.toString() : '',
           salePrice: bookToEdit.salePrice ? bookToEdit.salePrice.toString() : '',
+          costPrice: bookToEdit.costPrice !== undefined && bookToEdit.costPrice !== null ? bookToEdit.costPrice.toString() : '0',
           stockQuantity: bookToEdit.stockQuantity !== undefined ? bookToEdit.stockQuantity.toString() : '0',
           status: bookToEdit.status || 'published',
           pages: bookToEdit.pages ? bookToEdit.pages.toString() : '',
@@ -115,6 +117,7 @@ export default function BookFormModal({
           categoryIds: [101],
           originalPrice: '120000',
           salePrice: '99000',
+          costPrice: '60000',
           stockQuantity: '50',
           status: 'published',
           pages: '280',
@@ -252,6 +255,12 @@ export default function BookFormModal({
     }
 
     const stockNum = parseInt(formData.stockQuantity, 10);
+    if (formData.costPrice !== '') {
+      const costPriceNum = parseFloat(formData.costPrice);
+      if (isNaN(costPriceNum) || costPriceNum < 0) {
+        errs.costPrice = 'Giá vốn phải là số ≥ 0';
+      }
+    }
     if (formData.stockQuantity === '' || isNaN(stockNum) || stockNum < 0) {
       errs.stockQuantity = 'Số lượng tồn kho phải là số nguyên ≥ 0';
     }
@@ -297,7 +306,7 @@ export default function BookFormModal({
   };
 
   // Đếm lỗi theo Tab
-  const generalErrorKeys = ['title', 'sku', 'isbn', 'publisherId', 'authorIds', 'categoryIds', 'originalPrice', 'salePrice', 'stockQuantity'];
+  const generalErrorKeys = ['title', 'sku', 'isbn', 'publisherId', 'authorIds', 'categoryIds', 'originalPrice', 'salePrice', 'costPrice', 'stockQuantity'];
   const attributeErrorKeys = ['pages', 'weight', 'publicationYear', 'description'];
   const mediaErrorKeys = ['images'];
 
@@ -342,6 +351,7 @@ export default function BookFormModal({
         publisherId: parseInt(formData.publisherId, 10),
         originalPrice: parseFloat(formData.originalPrice),
         salePrice: parseFloat(formData.salePrice),
+        costPrice: formData.costPrice !== '' ? parseFloat(formData.costPrice) : 0,
         stockQuantity: parseInt(formData.stockQuantity, 10) || 0,
         status: parseInt(formData.stockQuantity, 10) === 0 ? 'out_of_stock' : formData.status,
         pages: formData.pages ? parseInt(formData.pages, 10) : 0,
@@ -709,7 +719,7 @@ export default function BookFormModal({
               </div>
 
               {/* Hàng 6: Giá bìa, Giá bán, Tồn kho */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-sky-50/40 border border-sky-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 rounded-2xl bg-sky-50/40 border border-sky-100">
                 {/* Giá bìa */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -758,6 +768,28 @@ export default function BookFormModal({
                   />
                   {errors.salePrice && (
                     <p className="mt-1 text-xs text-rose-500 font-medium">{errors.salePrice}</p>
+                  )}
+                </div>
+
+                {/* Giá vốn bình quân */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Giá Vốn (VNĐ)
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.costPrice}
+                    onChange={(e) => {
+                      setFormData({ ...formData, costPrice: e.target.value });
+                      if (errors.costPrice) setErrors({ ...errors, costPrice: null });
+                    }}
+                    placeholder="45000"
+                    className={`w-full px-4 py-2.5 rounded-xl border text-sm font-bold text-slate-700 bg-white transition-all focus:outline-hidden ${
+                      errors.costPrice ? 'border-rose-400 bg-rose-50/50' : 'border-slate-200 focus:border-sky-500'
+                    }`}
+                  />
+                  {errors.costPrice && (
+                    <p className="mt-1 text-xs text-rose-500 font-medium">{errors.costPrice}</p>
                   )}
                 </div>
 
